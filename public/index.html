@@ -1,0 +1,1088 @@
+<!doctype html>
+<html lang="en">
+  <head>
+	<meta name="generator" content="Hugo 0.131.0"><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8">
+<title>Le DNS - De la théorie à la pratique</title>
+
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><link rel="stylesheet" href="/reveal-js/dist/reset.css">
+<link rel="stylesheet" href="/reveal-js/dist/reveal.css"><link rel="stylesheet" href="/reveal-js/dist/theme/night.css" id="theme">
+<link rel="stylesheet" href="/highlight-js/default.min.css">
+  </head>
+  <body>
+    
+    <div class="reveal">
+      <div class="slides">
+  
+
+    <section><style>
+.reveal section { font-size: 0.82em; }
+.reveal pre { font-size: 0.75em !important; }
+.reveal table { font-size: 0.82em; }
+.reveal h1 { font-size: 1.8em; }
+.reveal h2 { font-size: 1.2em; }
+</style>
+<h1 id="-le-dns">🌐 Le DNS</h1>
+<h2 id="domain-name-system">Domain Name System</h2>
+<p><strong>De la théorie à la pratique</strong></p>
+<p><em>Administration · Zones · Architecture technique · Cas d&rsquo;usage</em></p>
+</section><section>
+<h2 id="sommaire">Sommaire</h2>
+<ol>
+<li>📋 Aspects administratifs &amp; Registrar</li>
+<li>🗂️ Gestion distribuée d&rsquo;une zone DNS</li>
+<li>⚙️ Architecture technique</li>
+<li>📝 Types d&rsquo;enregistrements</li>
+<li>🔒 Sécurité (DNSSEC, DoH, DoT)</li>
+<li>🏗️ DNS public, privé &amp; délégation</li>
+<li>☸️ DNS dans Kubernetes &amp; Reverse Proxy</li>
+<li>🔐 Certificats SSL &amp; DNS</li>
+<li>✅ Vérifications DNS (SPF, DKIM, ACME…)</li>
+<li>🛠️ Outils de diagnostic</li>
+</ol>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-aspects-administratifs">📋 Aspects Administratifs</h1>
+<h2 id="le-cycle-de-vie-dun-nom-de-domaine">Le cycle de vie d&rsquo;un nom de domaine</h2>
+</section><section>
+<h2 id="les-acteurs-du-système">Les acteurs du système</h2>
+<table>
+<thead>
+<tr>
+<th>Acteur</th>
+<th>Rôle</th>
+<th>Exemple</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ICANN</strong></td>
+<td>Coordination mondiale, gestion des <a href="https://en.wikipedia.org/wiki/Top-level_domain">TLD</a></td>
+<td>ICANN</td>
+</tr>
+<tr>
+<td><strong>Registre</strong></td>
+<td>Gère un TLD (.fr, .com, .org)</td>
+<td><a href="https://fr.wikipedia.org/wiki/Association_fran%C3%A7aise_pour_le_nommage_Internet_en_coop%C3%A9ration">AFNIC</a>, <a href="https://fr.wikipedia.org/wiki/Verisign">Verisign</a>, <a href="https://fr.wikipedia.org/wiki/Public_Interest_Registry">PIR</a></td>
+</tr>
+<tr>
+<td><strong>Registrar</strong></td>
+<td>Revendeur agréé, interface avec le registre</td>
+<td>OVH, Gandi, etc..</td>
+</tr>
+<tr>
+<td><strong>Registrant</strong></td>
+<td>Propriétaire du nom de domaine</td>
+<td>Humans, Particulier, etc</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="icann--la-hiérarchie">ICANN &amp; la hiérarchie</h2>
+<pre tabindex="0"><code>ICANN
+  └── Registres (Verisign → .com, AFNIC → .fr)
+        └── Registrars (OVH, Gandi, Cloudflare...)
+              └── Registrants (vous)
+</code></pre><ul>
+<li><strong>ICANN</strong> délègue la gestion des TLD aux registres</li>
+<li>Les registres accrèdent les registrars</li>
+<li>Les registrars vendent les domaines aux particuliers/entreprises</li>
+</ul>
+</section><section>
+<h2 id="le-registrar">Le Registrar</h2>
+<p><strong>Rôle principal</strong> : Interface entre le propriétaire du domaine et le registre</p>
+<p><strong>Services fournis :</strong></p>
+<ul>
+<li>Enregistrement / renouvellement du domaine</li>
+<li>Gestion des contacts (Whois)</li>
+<li>Gestion des serveurs DNS</li>
+<li>Transfert de domaine (code EPP/AuthCode)</li>
+<li>Protection de la vie privée (Privacy/WHOIS)</li>
+</ul>
+<p><strong>Exemples :</strong> OVH, Gandi, Namecheap, Cloudflare Registrar</p>
+</section><section>
+<h2 id="cycle-de-vie-dun-domaine">Cycle de vie d&rsquo;un domaine</h2>
+<pre tabindex="0"><code>Disponible → Enregistré → Actif → Expiré → Grâce → Supprimé
+                                     ↑
+                               Renouvellement
+</code></pre><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Durée</th>
+<th>Action possible</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Actif</strong></td>
+<td>1-10 ans</td>
+<td>Utilisation normale</td>
+</tr>
+<tr>
+<td><strong>Grâce</strong></td>
+<td>~30 jours</td>
+<td>Renouvellement sans surcoût</td>
+</tr>
+<tr>
+<td><strong>Rachat</strong></td>
+<td>~30 jours</td>
+<td>Renouvellement avec surcoût</td>
+</tr>
+<tr>
+<td><strong>Pendingdelete</strong></td>
+<td>5 jours</td>
+<td>Aucune</td>
+</tr>
+<tr>
+<td><strong>Disponible</strong></td>
+<td>—</td>
+<td>Réenregistrement libre</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="transfert-de-domaine">Transfert de domaine</h2>
+<p><strong>Conditions requises :</strong></p>
+<ul>
+<li>Domaine actif depuis plus de 60 jours</li>
+<li>Pas de verrou de transfert actif</li>
+<li>Code EPP / AuthCode fourni par le registrar actuel</li>
+</ul>
+<pre tabindex="0"><code>Registrant → Demande AuthCode → Registrar actuel
+           → Initie transfert → Nouveau Registrar
+           → Confirmation     → Transfert effectif (5-7 jours)
+</code></pre><p><strong>Principaux verrous EPP :</strong></p>
+<ul>
+<li><code>clientTransferProhibited</code> → protège contre les transferts non autorisés</li>
+<li><code>clientDeleteProhibited</code> → protège contre la suppression accidentelle</li>
+</ul>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-gestion-distribuée-dune-zone-dns">🗂️ Gestion Distribuée d&rsquo;une Zone DNS</h1>
+</section><section>
+<h2 id="quest-ce-quune-zone-dns-">Qu&rsquo;est-ce qu&rsquo;une zone DNS ?</h2>
+<ul>
+<li>Une <strong>zone DNS</strong> est le fichier de configuration du nom de domaine.</li>
+<li>Elle peut définir tout ou une partie du nom de domaine (c.f délégation)</li>
+</ul>
+<pre tabindex="0"><code>.
+└── com.
+    └── example.com.          ← Zone gérée par vos serveurs NS
+        ├── www
+        ├── mail
+        ├── api
+        └── sub.example.com.  ← Peut être une zone déléguée
+</code></pre></section><section>
+<h2 id="serveurs-autoritaires">Serveurs Autoritaires</h2>
+<p><strong>Serveur primaire (Primary)</strong></p>
+<ul>
+<li>Contient le fichier de zone original</li>
+<li>Seul à pouvoir être modifié directement</li>
+<li>Notifie les secondaires lors de changements</li>
+</ul>
+<p><strong>Serveur secondaire (Secondary)</strong></p>
+<ul>
+<li>Copie synchronisée du primaire</li>
+<li>Répond aux requêtes de la même façon</li>
+<li>Synchronisation via <strong>AXFR</strong> (transfert complet) ou <strong>IXFR</strong> (incrémental)</li>
+</ul>
+</section><section>
+<h2 id="lenregistrement-soa">L&rsquo;enregistrement SOA</h2>
+<p><strong>Start of Authority</strong> — définit les paramètres essentiels de la zone</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>humansconnexion.com.    <span style="color:#e6db74">10799</span>   <span style="color:#66d9ef">IN</span>      <span style="color:#66d9ef">SOA</span>     ns1.gandi.net. hostmaster.gandi.net. <span style="color:#e6db74">1773878400</span> <span style="color:#e6db74">10800</span> <span style="color:#e6db74">3600</span> <span style="color:#e6db74">604800</span> <span style="color:#e6db74">10800</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#e6db74">1773878400</span>  <span style="color:#75715e">; Serial   (YYYYMMDDNN) — incrémenté à chaque modif</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#e6db74">10800</span>       <span style="color:#75715e">; Refresh  — fréquence de vérif des secondaires</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#e6db74">3600</span>        <span style="color:#75715e">; Retry    — délai si le refresh échoue</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#e6db74">604800</span>      <span style="color:#75715e">; Expire   — durée avant arrêt du secondaire</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#e6db74">10800</span>       <span style="color:#75715e">; Negative TTL — durée de cache des réponses &#34;inexistant&#34;</span>
+</span></span><span style="display:flex;"><span>)
+</span></span></code></pre></div><ul>
+<li>Le nom de domaine : exemple.com</li>
+<li>Le serveur DNS autoritaire sur la zone : ns1.gandi.net.</li>
+<li>L&rsquo;adresse mail liée au domaine <a href="mailto:hostmaster@gandi.net">hostmaster@gandi.net</a></li>
+<li>Tous les temps sont exprimés en secondes</li>
+</ul>
+</section><section>
+<h2 id="la-délégation-de-zone">La délégation de zone</h2>
+<p>Permet de confier une sous-zone à d&rsquo;autres serveurs NS</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; Dans la zone example.com</span>
+</span></span><span style="display:flex;"><span>sub.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">NS</span>  ns1.sub.example.com.
+</span></span><span style="display:flex;"><span>sub.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">NS</span>  ns2.sub.example.com.
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e">; Glue records — obligatoires pour éviter la dépendance circulaire</span>
+</span></span><span style="display:flex;"><span>ns1.sub.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">192.0.2.1</span>
+</span></span><span style="display:flex;"><span>ns2.sub.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">192.0.2.2</span>
+</span></span></code></pre></div><ul>
+<li>On défini des <strong>glue records</strong> chez le registrar autrement, la résolution boucle indéfiniment</li>
+<li>Cette opération est faite de manière transparente</li>
+</ul>
+</section><section>
+<h2 id="ttl---time-to-live">TTL - Time To Live</h2>
+<p>Le TTL définit combien de temps un enregistrement est conservé en cache</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; TTL court = propagation rapide mais plus de requêtes</span>
+</span></span><span style="display:flex;"><span>www.example.com.  <span style="color:#e6db74">300</span>   <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">192.0.2.10</span>   <span style="color:#75715e">; 5 minutes</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e">; TTL long = moins de requêtes, changements plus lents</span>
+</span></span><span style="display:flex;"><span>mail.example.com. <span style="color:#e6db74">86400</span> <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">192.0.2.20</span>   <span style="color:#75715e">; 24 heures</span>
+</span></span></code></pre></div><p><strong>Bonnes pratiques :</strong></p>
+<ul>
+<li>TTL habituel : <strong>3600</strong> (1h) à <strong>86400</strong> (24h)</li>
+<li>Avant une migration : descendre à <strong>300</strong> (5 min) 24h à l&rsquo;avance</li>
+<li>Après migration : remonter le TTL</li>
+</ul>
+<ul>
+<li>Ne pas avoir un TTL trop bas permet d&rsquo;être tolérant aux pannes mondiales et attaques</li>
+<li>Avoir un TTL trop haut complique les changements (temps de propagation long&hellip;)</li>
+</ul>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-architecture-technique-dns">⚙️ Architecture Technique DNS</h1>
+</section><section>
+<h2 id="la-hiérarchie-dns">La hiérarchie DNS</h2>
+<pre tabindex="0"><code>                    . (racine)
+                   / \
+                com   fr   net   org ...
+                /         \
+         example.com     afnic.fr
+              /
+          www.example.com
+</code></pre><ul>
+<li><a href="https://en.wikipedia.org/wiki/Root_name_server">13 clusters de serveurs racine**</a> (a.root-servers.net → m.root-servers.net)</li>
+<li>Gérés par 12 organisations différentes dans le monde (ICANN, Verisign, NASA…)</li>
+</ul>
+</section><section>
+<h2 id="les-types-de-serveurs-dns">Les types de serveurs DNS</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Racine (Root)</strong></td>
+<td>Point de départ, orientent vers les serveurs TLD</td>
+</tr>
+<tr>
+<td><strong>TLD</strong></td>
+<td>Orientent vers les NS des domaines (.com, .fr…)</td>
+</tr>
+<tr>
+<td><strong>Autoritaire</strong></td>
+<td>Détient la réponse définitive pour une zone</td>
+</tr>
+<tr>
+<td><strong>Récursif/Résolveur</strong></td>
+<td>Interroge la chaîne pour le compte du client</td>
+</tr>
+<tr>
+<td><strong>Forwarder</strong></td>
+<td>Redirige les requêtes vers un autre résolveur</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="le-processus-de-résolution">Le processus de résolution</h2>
+<pre tabindex="0"><code>Client → Résolveur → Racine  → &#34;Demande aux serveurs .com&#34;
+                  → TLD      → &#34;Demande aux NS de example.com&#34;
+                  → Auth NS  → &#34;L&#39;IP est 192.0.2.1&#34; ✓
+       ← IP ←─────────────────────────────────────────
+</code></pre><ol>
+<li>Le <strong>résolveur</strong> interroge la racine</li>
+<li>La racine renvoie vers le <strong>TLD</strong></li>
+<li>Le TLD renvoie vers le <strong>NS autoritaire</strong></li>
+<li>Le NS donne la <strong>réponse finale</strong></li>
+<li>Le résolveur <strong>met en cache</strong> et répond au client</li>
+</ol>
+</section><section>
+<h2 id="résolution-récursive-vs-itérative">Résolution récursive vs itérative</h2>
+<p><strong>Récursive</strong> — entre client et résolveur</p>
+<ul>
+<li>Le résolveur fait tout le travail à la place du client</li>
+<li>Le client attend la réponse finale</li>
+</ul>
+<p><strong>Itérative</strong> — entre résolveurs et serveurs</p>
+<ul>
+<li>Chaque serveur répond &ldquo;adresse-toi à celui-là&rdquo;</li>
+<li>Le résolveur cumule les réponses pas à pas</li>
+<li>C&rsquo;est le mode standard entre serveurs DNS</li>
+</ul>
+</section><section>
+<h2 id="le-cache-dns">Le cache DNS</h2>
+<p>Le cache évite de répéter les mêmes requêtes</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Vider le cache (Linux — systemd-resolved)</span>
+</span></span><span style="display:flex;"><span>resolvectl flush-caches
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Vider le cache (macOS)</span>
+</span></span><span style="display:flex;"><span>dscacheutil -flushcache
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Statistiques du cache (BIND)</span>
+</span></span><span style="display:flex;"><span>rndc stats <span style="color:#f92672">&amp;&amp;</span> grep cache /var/named/data/named_stats.txt
+</span></span></code></pre></div><p><strong>Negative caching</strong> : les réponses &ldquo;domaine inexistant&rdquo; (NXDOMAIN) sont aussi mises en cache, pendant la durée du TTL minimum du SOA</p>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-types-denregistrements-dns">📝 Types d&rsquo;Enregistrements DNS</h1>
+</section><section>
+<h2 id="enregistrements-essentiels">Enregistrements essentiels</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A</strong></td>
+<td>Nom → IPv4 : <code>example.com. IN A 192.0.2.1</code></td>
+</tr>
+<tr>
+<td><strong>AAAA</strong></td>
+<td>Nom → IPv6 : <code>example.com. IN AAAA 2001:db8::1</code></td>
+</tr>
+<tr>
+<td><strong>CNAME</strong></td>
+<td>Alias : <code>www IN CNAME example.com.</code></td>
+</tr>
+<tr>
+<td><strong>NS</strong></td>
+<td>Serveurs de noms autoritaires de la zone</td>
+</tr>
+<tr>
+<td><strong>MX</strong></td>
+<td>Serveurs de réception des emails</td>
+</tr>
+<tr>
+<td><strong>TXT</strong></td>
+<td>Texte libre (SPF, DKIM, vérifications tierces…)</td>
+</tr>
+<tr>
+<td><strong>SOA</strong></td>
+<td>Paramètres essentiels de la zone</td>
+</tr>
+<tr>
+<td><strong>PTR</strong></td>
+<td>Résolution inverse : IP → nom</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="mx---mail-exchange">MX - Mail Exchange</h2>
+<ul>
+<li>Ici on pointera le ou les serveurs de <strong>réception</strong> associés au domaine</li>
+</ul>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; Priorité basse = serveur préféré</span>
+</span></span><span style="display:flex;"><span>humansconnexion.com.    <span style="color:#e6db74">1456</span>    <span style="color:#66d9ef">IN</span>      <span style="color:#66d9ef">MX</span>      <span style="color:#e6db74">10</span> vade-mx-fr02.hornetsecurity.com.
+</span></span><span style="display:flex;"><span>humansconnexion.com.    <span style="color:#e6db74">1456</span>    <span style="color:#66d9ef">IN</span>      <span style="color:#66d9ef">MX</span>      <span style="color:#e6db74">20</span> vade-mx-eu-fallback01.hornetsecurity.com.
+</span></span><span style="display:flex;"><span>humansconnexion.com.    <span style="color:#e6db74">1456</span>    <span style="color:#66d9ef">IN</span>      <span style="color:#66d9ef">MX</span>      <span style="color:#e6db74">10</span> vade-mx-fr01.hornetsecurity.com.
+</span></span><span style="display:flex;"><span>humansconnexion.com.    <span style="color:#e6db74">1456</span>    <span style="color:#66d9ef">IN</span>      <span style="color:#66d9ef">MX</span>      <span style="color:#e6db74">20</span> vade-mx-eu-fallback02.hornetsecurity.com.
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">vade-mx-fr02.hornetsecurity.com</span> <span style="color:#960050;background-color:#1e0010">has</span> <span style="color:#960050;background-color:#1e0010">address</span> <span style="color:#ae81ff">94.100.138.100</span>
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">vade-mx-eu-fallback01.hornetsecurity.com</span> <span style="color:#960050;background-color:#1e0010">has</span> <span style="color:#960050;background-color:#1e0010">address</span> <span style="color:#ae81ff">94.100.132.8</span>
+</span></span></code></pre></div><p>⚠️ <strong>Un MX ne peut jamais pointer vers un CNAME</strong> — toujours vers un nom ayant un enregistrement A</p>
+</section><section>
+<h2 id="txt--texte">TXT — Texte</h2>
+<ul>
+<li>L&rsquo;enregistrement TXT est là pour porter du texte</li>
+<li>Généralement utilisé pour vérifier pour vérifier des information</li>
+<li>Pour la messagerie on retrouve le SPF, DKIM, et DMARC :</li>
+</ul>
+<p><strong>SPF</strong> — quels serveurs ont le droit d&rsquo;envoyer des emails pour ce domaine</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>example.com. <span style="color:#66d9ef">IN</span> <span style="color:#66d9ef">TXT</span> <span style="color:#960050;background-color:#1e0010">&#34;v=spf1</span> <span style="color:#960050;background-color:#1e0010">mx</span> <span style="color:#960050;background-color:#1e0010">a</span> <span style="color:#960050;background-color:#1e0010">ip4:</span><span style="color:#ae81ff">192.0.2.0</span><span style="color:#960050;background-color:#1e0010">/</span><span style="color:#e6db74">24</span> <span style="color:#960050;background-color:#1e0010">~all&#34;</span>
+</span></span></code></pre></div><p><strong>DKIM</strong> — signature cryptographique apposée par le serveur d&rsquo;envoi</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>dkim._domainkey.example.com. <span style="color:#66d9ef">IN</span> <span style="color:#66d9ef">TXT</span> <span style="color:#960050;background-color:#1e0010">&#34;v=DKIM1</span><span style="color:#75715e">; k=rsa; p=MIGf...&#34;</span>
+</span></span></code></pre></div><p><strong>DMARC</strong> — politique globale et rapports d&rsquo;authentification email</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>_dmarc.example.com. <span style="color:#66d9ef">IN</span> <span style="color:#66d9ef">TXT</span> <span style="color:#960050;background-color:#1e0010">&#34;v=DMARC1</span><span style="color:#75715e">; p=quarantine; rua=mailto:dmarc@example.com&#34;</span>
+</span></span></code></pre></div></section><section>
+<h2 id="srv---service-records">SRV - Service Records</h2>
+<p>Permettent de publier l&rsquo;adresse d&rsquo;un service dans le DNS</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; _service._protocole.domaine TTL IN SRV priorité poids port cible</span>
+</span></span><span style="display:flex;"><span>_sip._tcp.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">SRV</span>  <span style="color:#e6db74">10</span>  <span style="color:#e6db74">20</span>  <span style="color:#e6db74">5060</span>  sip.example.com.
+</span></span><span style="display:flex;"><span>_xmpp._tcp.example.com. <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">SRV</span>   <span style="color:#e6db74">5</span>   <span style="color:#e6db74">0</span>  <span style="color:#e6db74">5222</span>  xmpp.example.com.
+</span></span></code></pre></div><p>Utilisé par : SIP (téléphonie), XMPP, Office 365, Kubernetes…</p>
+</section><section>
+<h2 id="cname---nom">CNAME - nom</h2>
+<p>Contourne l&rsquo;impossibilité d&rsquo;utiliser un CNAME à la racine du domaine (<code>@</code>)</p>
+<ul>
+<li>On fait correspondre un nom à un autre nom</li>
+</ul>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>prez-dns.fit.hcde.fr.   <span style="color:#e6db74">60</span>      <span style="color:#66d9ef">IN</span>      <span style="color:#66d9ef">CNAME</span>   fit.hcde.fr.
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">fit.hcde.fr</span> <span style="color:#960050;background-color:#1e0010">has</span> <span style="color:#960050;background-color:#1e0010">address</span> <span style="color:#ae81ff">82.96.139.100</span>
+</span></span></code></pre></div><p>La résolution est effectuée côté serveur autoritaire, le client reçoit une adresse IP</p>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-sécurité-dns">🔒 Sécurité DNS</h1>
+<h2 id="dnssec-doh-dot">DNSSEC, DoH, DoT</h2>
+</section><section>
+<h2 id="les-menaces-dns">Les menaces DNS</h2>
+<table>
+<thead>
+<tr>
+<th>Menace</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Cache poisoning</strong></td>
+<td>Injection de fausses réponses dans le cache d&rsquo;un résolveur</td>
+</tr>
+<tr>
+<td><strong>DNS hijacking</strong></td>
+<td>Redirection vers de faux serveurs DNS</td>
+</tr>
+<tr>
+<td><strong>DNS amplification</strong></td>
+<td>Utilisation du DNS pour amplifier des attaques DDoS</td>
+</tr>
+<tr>
+<td><strong>Man-in-the-middle</strong></td>
+<td>Interception et modification des requêtes en transit</td>
+</tr>
+<tr>
+<td><strong>Typosquatting</strong></td>
+<td>Enregistrement de noms similaires à des marques connues</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="dnssec">DNSSEC</h2>
+<p><strong>DNS Security Extensions</strong> — signe cryptographiquement les enregistrements DNS</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">DNSKEY</span>  <span style="color:#e6db74">257</span> <span style="color:#e6db74">3</span> <span style="color:#e6db74">13</span> <span style="color:#960050;background-color:#1e0010">&lt;clé</span> <span style="color:#960050;background-color:#1e0010">publique</span> <span style="color:#960050;background-color:#1e0010">KSK&gt;</span>
+</span></span><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">DNSKEY</span>  <span style="color:#e6db74">256</span> <span style="color:#e6db74">3</span> <span style="color:#e6db74">13</span> <span style="color:#960050;background-color:#1e0010">&lt;clé</span> <span style="color:#960050;background-color:#1e0010">publique</span> <span style="color:#960050;background-color:#1e0010">ZSK&gt;</span>
+</span></span><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">RRSIG</span>   <span style="color:#66d9ef">A</span> <span style="color:#e6db74">13</span> <span style="color:#e6db74">2</span> <span style="color:#e6db74">3600</span> <span style="color:#960050;background-color:#1e0010">&lt;signature&gt;</span>
+</span></span><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">DS</span>      <span style="color:#e6db74">12345</span> <span style="color:#e6db74">13</span> <span style="color:#e6db74">2</span> <span style="color:#960050;background-color:#1e0010">&lt;hash&gt;</span>
+</span></span></code></pre></div><p><strong>Chaîne de confiance :</strong></p>
+<pre tabindex="0"><code>Racine (.) → .com → example.com → www.example.com
+  KSK/ZSK     DS       DS             RRSIG
+</code></pre></section><section>
+<h2 id="dns-over-https-doh--dns-over-tls-dot">DNS over HTTPS (DoH) &amp; DNS over TLS (DoT)</h2>
+<p>Chiffrent les requêtes DNS pour éviter l&rsquo;espionnage et la manipulation</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Test DoH</span>
+</span></span><span style="display:flex;"><span>curl -H <span style="color:#e6db74">&#39;accept: application/dns-json&#39;</span> <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  <span style="color:#e6db74">&#39;https://cloudflare-dns.com/dns-query?name=example.com&amp;type=A&#39;</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Test DoT (kdig)</span>
+</span></span><span style="display:flex;"><span>kdig -d @1.1.1.1 +tls example.com
+</span></span></code></pre></div><table>
+<thead>
+<tr>
+<th></th>
+<th>DoH</th>
+<th>DoT</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Port</strong></td>
+<td>443 (HTTPS)</td>
+<td>853</td>
+</tr>
+<tr>
+<td><strong>Filtrage réseau</strong></td>
+<td>Difficile</td>
+<td>Possible</td>
+</tr>
+<tr>
+<td><strong>Performances</strong></td>
+<td>Légèrement inférieures</td>
+<td>Meilleures</td>
+</tr>
+<tr>
+<td><strong>Usage</strong></td>
+<td>Navigateurs, clients</td>
+<td>Résolveurs systèmes</td>
+</tr>
+</tbody>
+</table>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-dns-public-privé--délégation">🏗️ DNS Public, Privé &amp; Délégation</h1>
+<h2 id="cas-dusage-concrets">Cas d&rsquo;usage concrets</h2>
+</section><section>
+<h2 id="dns-public-vs-dns-privé">DNS Public vs DNS Privé</h2>
+<pre tabindex="0"><code>Internet                         LAN / VPN
+─────────────────────────────    ──────────────────────────────
+ns1.example.com (autoritaire)    bind/unbound/coredns (interne)
+  example.com → 203.0.113.10       example.com → 10.0.0.10
+  api.example.com → 203.0.113.11   api.example.com → 10.0.1.5
+                                   db.internal    → 10.0.2.20
+</code></pre><p><strong>Split-horizon DNS</strong> : même nom de domaine, réponses différentes selon que la requête vient d&rsquo;Internet ou du réseau interne</p>
+<ul>
+<li>La bonne pratique pour s&rsquo;y retrouver consiste à utiliser un sous domaine et y associer les ressources privées</li>
+<li>On sépare alors nettement ce qui relève du public et du privé.</li>
+</ul>
+</section><section>
+<h2 id="délégation-vers-un-dns-interne">Délégation vers un DNS interne</h2>
+<p><strong>Cas typique</strong> : <code>internal.example.com</code> délégué vers des serveurs NS privés</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; Zone publique example.com — délégation de la sous-zone</span>
+</span></span><span style="display:flex;"><span>internal.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">NS</span>  ns1.internal.example.com.
+</span></span><span style="display:flex;"><span>internal.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">NS</span>  ns2.internal.example.com.
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e">; Glue records — IPs joignables depuis Internet (ou VPN)</span>
+</span></span><span style="display:flex;"><span>ns1.internal.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">203.0.113.50</span>
+</span></span><span style="display:flex;"><span>ns2.internal.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">203.0.113.51</span>
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; Zone privée (sur les NS internes)</span>
+</span></span><span style="display:flex;"><span>app1.internal.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">10.0.1.10</span>
+</span></span><span style="display:flex;"><span>db1.internal.example.com.   <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">A</span>  <span style="color:#ae81ff">10.0.2.10</span>
+</span></span></code></pre></div></section><section>
+<h2 id="dns-search-domain">DNS Search Domain</h2>
+<p>Permet d&rsquo;utiliser des noms courts sur le réseau interne</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># /etc/resolv.conf</span>
+</span></span><span style="display:flex;"><span>nameserver 10.0.0.53
+</span></span><span style="display:flex;"><span>search internal.example.com example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># La résolution courte devient possible :</span>
+</span></span><span style="display:flex;"><span>ping app1    <span style="color:#75715e"># résout automatiquement app1.internal.example.com</span>
+</span></span><span style="display:flex;"><span>ping db1     <span style="color:#75715e"># résout automatiquement db1.internal.example.com</span>
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Avec systemd-resolved</span>
+</span></span><span style="display:flex;"><span>resolvectl domain eth0 internal.example.com
+</span></span><span style="display:flex;"><span>resolvectl dns eth0 10.0.0.53
+</span></span></code></pre></div></section><section>
+<h2 id="reverse-dns-ptr">Reverse DNS (PTR)</h2>
+<ul>
+<li>La résolution inverse permet de retrouver un nom à partir d&rsquo;une adresse IP</li>
+</ul>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>host 82.96.139.100
+</span></span><span style="display:flex;"><span>Host 100.139.96.82.in-addr.arpa. not found: 3<span style="color:#f92672">(</span>NXDOMAIN<span style="color:#f92672">)</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span>host 185.31.40.153
+</span></span><span style="display:flex;"><span>153.40.31.185.in-addr.arpa domain name pointer dtxw01.alwaysdata.net.
+</span></span></code></pre></div><ul>
+<li>La présence de PTR est fortement utile pour valider circulairement l&rsquo;appartenance des ressources</li>
+<li>C&rsquo;est particulièrement utilisé pour la messagerie et valider les emmeteurs</li>
+<li>Les zones inversées sont gérée par les organisations qui disposent des IP
+<ul>
+<li>FreePro pour le 1er exemple</li>
+<li>Alwaysdata pour le second</li>
+</ul>
+</li>
+</ul>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-dns-dans-kubernetes--reverse-proxy">☸️ DNS dans Kubernetes &amp; Reverse Proxy</h1>
+</section><section>
+<h2 id="dns-dans-kubernetes">DNS dans Kubernetes</h2>
+<p>Kubernetes intègre son propre serveur DNS (<strong>CoreDNS</strong>) qui résout automatiquement les services du cluster</p>
+<pre tabindex="0"><code>Service: my-service.my-namespace.svc.cluster.local
+         ──────── ──────────── ─── ──────────────
+         nom      namespace    svc  domaine cluster
+</code></pre><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Depuis un pod — différentes façons d&#39;appeler le même service</span>
+</span></span><span style="display:flex;"><span>curl http://my-service                              <span style="color:#75715e"># même namespace</span>
+</span></span><span style="display:flex;"><span>curl http://my-service.other-ns                    <span style="color:#75715e"># autre namespace</span>
+</span></span><span style="display:flex;"><span>curl http://my-service.other-ns.svc.cluster.local  <span style="color:#75715e"># FQDN complet</span>
+</span></span></code></pre></div></section><section>
+<h2 id="coredns--configuration">CoreDNS — Configuration</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># ConfigMap coredns (kube-system)</span>
+</span></span><span style="display:flex;"><span><span style="color:#f92672">data</span>:
+</span></span><span style="display:flex;"><span>  <span style="color:#f92672">Corefile</span>: |<span style="color:#e6db74">
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">    .:53 {
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        errors
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        health
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        kubernetes cluster.local in-addr.arpa ip6.arpa {
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">            pods insecure
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">            fallthrough in-addr.arpa ip6.arpa
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        }
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        forward . 8.8.8.8 1.1.1.1   # résolution DNS externe
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        cache 30
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        loop
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        reload
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">        loadbalance
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">    }</span>    
+</span></span></code></pre></div></section><section>
+<h2 id="dns-avec-un-reverse-proxy">DNS avec un Reverse Proxy</h2>
+<pre tabindex="0"><code>Internet → example.com (A → IP du reverse proxy)
+                │
+                ▼
+  Reverse Proxy  (HAProxy / Traefik / Nginx / Caddy)
+  ┌──────────────────────────────────────────┐
+  │ app.example.com   → serveur app  :8080   │
+  │ api.example.com   → serveur api  :3000   │
+  │ admin.example.com → serveur admin:8888   │
+  └──────────────────────────────────────────┘
+                │
+          Réseau interne
+</code></pre><p>Un seul point d&rsquo;entrée public, plusieurs applications desservies selon le nom de domaine</p>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-certificats-ssl--dns">🔐 Certificats SSL &amp; DNS</h1>
+</section><section>
+<h2 id="le-lien-ssl--dns">Le lien SSL ↔ DNS</h2>
+<p>Un certificat SSL est toujours associé à un <strong>nom de domaine</strong> (CN ou SAN)</p>
+<pre tabindex="0"><code>Certificat pour : example.com
+                  www.example.com
+                  api.example.com
+                  *.example.com     ← wildcard (tous les sous-domaines)
+</code></pre><p><strong>La validation repose sur le DNS :</strong></p>
+<ul>
+<li>Le nom dans le certificat doit correspondre <strong>exactement</strong> à l&rsquo;URL</li>
+<li>L&rsquo;autorité de certification vérifie que vous contrôlez le domaine</li>
+<li>Via DNS (challenge DNS-01) ou HTTP (challenge HTTP-01) ou HTTP+Mail</li>
+</ul>
+</section><section>
+<h2 id="types-de-certificats-ssl">Types de certificats SSL</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Validation</th>
+<th>Usage typique</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>DV</strong> (Domain Validation)</td>
+<td>Contrôle du domaine uniquement</td>
+<td>Sites standards, auto-hébergement</td>
+</tr>
+<tr>
+<td><strong>OV</strong> (Organization Validation)</td>
+<td>DV + vérification de l&rsquo;entreprise</td>
+<td>Sites professionnels</td>
+</tr>
+<tr>
+<td><strong>EV</strong> (Extended Validation)</td>
+<td>OV + vérification renforcée</td>
+<td>Banques, e-commerce</td>
+</tr>
+<tr>
+<td><strong>Wildcard</strong></td>
+<td><code>*.example.com</code></td>
+<td>Couvre tous les sous-domaines</td>
+</tr>
+<tr>
+<td><strong>Multi-SAN</strong></td>
+<td>Plusieurs domaines dans un seul certificat</td>
+<td>Infrastructure complexe</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="lets-encrypt--acme">Let&rsquo;s Encrypt &amp; ACME</h2>
+<ul>
+<li><strong>Let&rsquo;s Encrypt</strong> est une autorité de certification délivrant des certificats SSL <strong>gratuits et automatisés</strong></li>
+<li>Les certificats sont valides <strong>90 jours</strong> et se renouvellent automatiquement</li>
+<li>Le protocole <strong>ACME</strong> (RFC 8555) standardise cette automatisation</li>
+<li>Deux méthodes de validation : <strong>HTTP-01</strong> et <strong>DNS-01</strong></li>
+</ul>
+<pre tabindex="0"><code>Client ACME                    Let&#39;s Encrypt
+    │── Demande certificat ──────────→│
+    │←── Challenge (HTTP ou DNS) ─────│
+    │── Répond au challenge ──────────→│
+    │←── Certificat signé ────────────│
+</code></pre></section><section>
+<h2 id="challenge-http-01">Challenge HTTP-01</h2>
+<p>Let&rsquo;s Encrypt place un fichier à une URL précise et vérifie qu&rsquo;il est accessible</p>
+<pre tabindex="0"><code>Vérification : http://example.com/.well-known/acme-challenge/&lt;token&gt;
+
+DNS requis :
+example.com.  IN  A  203.0.113.10  ← doit pointer sur votre serveur
+</code></pre><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>certbot certonly --webroot <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  -w /var/www/html <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  -d example.com -d www.example.com
+</span></span></code></pre></div><p>❌ <strong>Ne fonctionne pas</strong> pour les certificats wildcard (<code>*.example.com</code>)</p>
+</section><section>
+<h2 id="challenge-dns-01">Challenge DNS-01</h2>
+<p>Let&rsquo;s Encrypt vérifie un enregistrement TXT dans votre zone DNS</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>_acme-challenge.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  <span style="color:#960050;background-color:#1e0010">&#34;&lt;token</span> <span style="color:#960050;background-color:#1e0010">fourni</span> <span style="color:#960050;background-color:#1e0010">par</span> <span style="color:#960050;background-color:#1e0010">Let&#39;s</span> <span style="color:#960050;background-color:#1e0010">Encrypt&gt;&#34;</span>
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Automatique avec plugin OVH</span>
+</span></span><span style="display:flex;"><span>certbot certonly <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  --dns-ovh <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  --dns-ovh-credentials ~/.secrets/ovh.ini <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  -d <span style="color:#e6db74">&#34;*.example.com&#34;</span> -d example.com
+</span></span></code></pre></div><p>✅ <strong>Seule méthode possible</strong> pour les wildcard — le TXT est créé et supprimé automatiquement à chaque renouvellement</p>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-vérifications-dns">✅ Vérifications DNS</h1>
+</section><section>
+<h2 id="vérifications-dns-courantes">Vérifications DNS courantes</h2>
+<p>Ces enregistrements TXT sont souvent demandés pour prouver la propriété d&rsquo;un domaine</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; Google Search Console</span>
+</span></span><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  <span style="color:#960050;background-color:#1e0010">&#34;google-site-verification=abc123...&#34;</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e">; Microsoft / Office 365</span>
+</span></span><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  <span style="color:#960050;background-color:#1e0010">&#34;MS=ms12345678&#34;</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e">; Routage email Mailgun</span>
+</span></span><span style="display:flex;"><span>email.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">CNAME</span>  mailgun.org.
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e">; Atlassian / Jira / Confluence</span>
+</span></span><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  <span style="color:#960050;background-color:#1e0010">&#34;atlassian-domain-verification=...&#34;</span>
+</span></span></code></pre></div><h2 id="bimi--spf--dkim--dmarc">BIMI · SPF · DKIM · DMARC</h2>
+</section><section>
+<h2 id="bimi---brand-indicators-for-message-identification">BIMI - Brand Indicators for Message Identification</h2>
+<p>Affiche le logo de l&rsquo;organisation directement dans les clients mail (Gmail, Apple Mail…)</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>default._bimi.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  (
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;v=BIMI1</span><span style="color:#75715e">; &#34;</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;l=https://</span><span style="color:#a6e22e">example.com</span><span style="color:#960050;background-color:#1e0010">/</span><span style="color:#a6e22e">logo.svg</span><span style="color:#75715e">; &#34;</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;a=https://</span><span style="color:#a6e22e">example.com</span><span style="color:#960050;background-color:#1e0010">/</span><span style="color:#a6e22e">vmc.pem</span><span style="color:#960050;background-color:#1e0010">&#34;</span>
+</span></span><span style="display:flex;"><span>)
+</span></span></code></pre></div><p><strong>Prérequis :</strong></p>
+<ul>
+<li>DMARC avec <code>p=quarantine</code> ou <code>p=reject</code></li>
+<li>Logo au format SVG Tiny PS</li>
+<li>VMC (Verified Mark Certificate) pour Gmail et Apple Mail</li>
+</ul>
+</section><section>
+<h2 id="spf---sender-policy-framework">SPF - Sender Policy Framework</h2>
+<p>Définit quels serveurs sont autorisés à envoyer des emails au nom du domaine — vérifié par les serveurs destinataires</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  <span style="color:#960050;background-color:#1e0010">&#34;v=spf1</span> <span style="color:#960050;background-color:#1e0010">mx</span> <span style="color:#960050;background-color:#1e0010">a</span> <span style="color:#960050;background-color:#1e0010">ip4:</span><span style="color:#ae81ff">203.0.113.0</span><span style="color:#960050;background-color:#1e0010">/</span><span style="color:#e6db74">24</span> <span style="color:#960050;background-color:#1e0010">include:</span><span style="color:#a6e22e">_spf.google.com</span> <span style="color:#960050;background-color:#1e0010">~all&#34;</span>
+</span></span></code></pre></div><table>
+<thead>
+<tr>
+<th>Mécanisme</th>
+<th>Signification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mx</code></td>
+<td>Les serveurs MX du domaine sont autorisés</td>
+</tr>
+<tr>
+<td><code>a</code></td>
+<td>L&rsquo;IP du domaine est autorisée</td>
+</tr>
+<tr>
+<td><code>ip4:</code></td>
+<td>Plage IPv4 autorisée</td>
+</tr>
+<tr>
+<td><code>include:</code></td>
+<td>Inclure la politique SPF d&rsquo;un autre domaine</td>
+</tr>
+<tr>
+<td><code>~all</code></td>
+<td>Softfail : marquer les autres comme suspects</td>
+</tr>
+<tr>
+<td><code>-all</code></td>
+<td>Fail : rejeter les autres</td>
+</tr>
+</tbody>
+</table>
+</section><section>
+<h2 id="dkim---domainkeys-identified-mail">DKIM - DomainKeys Identified Mail</h2>
+<p>Le serveur d&rsquo;envoi signe chaque email avec une clé privée — le destinataire vérifie avec la clé publique publiée dans le DNS</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e">; sélecteur._domainkey.domaine</span>
+</span></span><span style="display:flex;"><span>mail._domainkey.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  (
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;v=DKIM1</span><span style="color:#75715e">; k=rsa; &#34;</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC5N3...&#34;</span>
+</span></span><span style="display:flex;"><span>)
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Vérifier DKIM</span>
+</span></span><span style="display:flex;"><span>dig mail._domainkey.example.com TXT
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Générer une paire de clés (OpenDKIM)</span>
+</span></span><span style="display:flex;"><span>opendkim-genkey -t -s mail -d example.com
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># → mail.private  (clé privée → sur le serveur d&#39;envoi)</span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># → mail.txt      (enregistrement TXT → à publier dans le DNS)</span>
+</span></span></code></pre></div></section><section>
+<h2 id="dmarc---domain-based-message-authentication">DMARC - Domain-based Message Authentication</h2>
+<p>Définit la politique globale (que faire si SPF ou DKIM échouent) et permet de recevoir des rapports</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>_dmarc.example.com.  <span style="color:#66d9ef">IN</span>  <span style="color:#66d9ef">TXT</span>  (
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;v=DMARC1</span><span style="color:#75715e">; &#34;</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;p=quarantine</span><span style="color:#75715e">; &#34;      ; none (surveiller) | quarantine | reject</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;sp=reject</span><span style="color:#75715e">; &#34;         ; politique pour les sous-domaines</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;pct=</span><span style="color:#e6db74">100</span><span style="color:#75715e">; &#34;           ; % des emails concernés</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;rua=mailto:dmarc-agg@</span><span style="color:#a6e22e">example.com</span><span style="color:#75715e">; &#34;  ; rapports agrégés</span>
+</span></span><span style="display:flex;"><span>  <span style="color:#960050;background-color:#1e0010">&#34;ruf=mailto:dmarc-fail@</span><span style="color:#a6e22e">example.com</span><span style="color:#960050;background-color:#1e0010">&#34;</span>   <span style="color:#75715e">; rapports sur les échecs</span>
+</span></span><span style="display:flex;"><span>)
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>dig _dmarc.example.com TXT
+</span></span></code></pre></div></section><section>
+<h2 id="checklist-dns--vérification-rapide">Checklist DNS — vérification rapide</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># SPF</span>
+</span></span><span style="display:flex;"><span>dig example.com TXT | grep spf
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># DKIM (remplacer &#39;mail&#39; par votre sélecteur)</span>
+</span></span><span style="display:flex;"><span>dig mail._domainkey.example.com TXT
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># DMARC</span>
+</span></span><span style="display:flex;"><span>dig _dmarc.example.com TXT
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Serveurs mail</span>
+</span></span><span style="display:flex;"><span>dig example.com MX
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Restriction CA</span>
+</span></span><span style="display:flex;"><span>dig example.com CAA
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Propagation sur plusieurs résolveurs</span>
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">for</span> ns in 8.8.8.8 1.1.1.1 9.9.9.9; <span style="color:#66d9ef">do</span>
+</span></span><span style="display:flex;"><span>  echo <span style="color:#e6db74">&#34;=== </span>$ns<span style="color:#e6db74"> ===&#34;</span> <span style="color:#f92672">&amp;&amp;</span> dig @$ns example.com A +short
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">done</span>
+</span></span></code></pre></div></section><section>
+<h2 id="outils-de-vérification-en-ligne">Outils de vérification en ligne</h2>
+<table>
+<thead>
+<tr>
+<th>Outil</th>
+<th>Ce qu&rsquo;il vérifie</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>mxtoolbox.com</strong></td>
+<td>SPF, MX, blacklists, DKIM</td>
+</tr>
+<tr>
+<td><strong>dkimvalidator.com</strong></td>
+<td>DKIM (via envoi d&rsquo;un email test)</td>
+</tr>
+<tr>
+<td><strong>dmarcian.com</strong></td>
+<td>Politique DMARC et rapports</td>
+</tr>
+<tr>
+<td><strong>mail-tester.com</strong></td>
+<td>Score global SPF/DKIM/DMARC</td>
+</tr>
+<tr>
+<td><strong>crt.sh</strong></td>
+<td>CT Logs — certificats émis</td>
+</tr>
+<tr>
+<td><strong>ssllabs.com</strong></td>
+<td>Audit SSL/TLS complet</td>
+</tr>
+<tr>
+<td><strong>hardenize.com</strong></td>
+<td>Audit email + web en un seul rapport</td>
+</tr>
+</tbody>
+</table>
+
+</section>
+</section><section>
+
+
+<section data-shortcode-section>
+<h1 id="-outils-de-diagnostic">🛠️ Outils de Diagnostic</h1>
+</section><section>
+<h2 id="whois--rdap">Whois &amp; RDAP</h2>
+<p><strong>Whois</strong> : base de données publique recensant les propriétaires de domaines</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>whois example.com
+</span></span></code></pre></div><p><strong>RDAP</strong> : successeur moderne, format structuré (JSON)</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>curl https://rdap.verisign.com/com/v1/domain/example.com
+</span></span></code></pre></div><p>⚠️ <strong>RGPD</strong> : depuis 2018, les données personnelles sont masquées pour les particuliers</p>
+</section><section>
+<h2 id="dig--loutil-de-référence">dig — L&rsquo;outil de référence</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Requête simple</span>
+</span></span><span style="display:flex;"><span>dig example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Type spécifique</span>
+</span></span><span style="display:flex;"><span>dig example.com MX
+</span></span><span style="display:flex;"><span>dig example.com AAAA
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Interroger un serveur précis</span>
+</span></span><span style="display:flex;"><span>dig @8.8.8.8 example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Trace complète depuis la racine</span>
+</span></span><span style="display:flex;"><span>dig +trace example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Réponse courte (juste l&#39;IP)</span>
+</span></span><span style="display:flex;"><span>dig +short example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Vérification DNSSEC</span>
+</span></span><span style="display:flex;"><span>dig +dnssec example.com DNSKEY
+</span></span></code></pre></div></section><section>
+<h2 id="nslookup--host">nslookup &amp; host</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># nslookup — mode interactif</span>
+</span></span><span style="display:flex;"><span>nslookup
+</span></span><span style="display:flex;"><span>&gt; server 1.1.1.1
+</span></span><span style="display:flex;"><span>&gt; example.com
+</span></span><span style="display:flex;"><span>&gt; set type<span style="color:#f92672">=</span>MX
+</span></span><span style="display:flex;"><span>&gt; example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># host — simple et rapide</span>
+</span></span><span style="display:flex;"><span>host example.com
+</span></span><span style="display:flex;"><span>host -t MX example.com
+</span></span><span style="display:flex;"><span>host 192.0.2.1        <span style="color:#75715e"># résolution inverse</span>
+</span></span></code></pre></div></section><section>
+<h2 id="resolvectl-systemd-resolved">resolvectl (systemd-resolved)</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Statut du résolveur système</span>
+</span></span><span style="display:flex;"><span>resolvectl status
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Résoudre un nom</span>
+</span></span><span style="display:flex;"><span>resolvectl query example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Statistiques du cache</span>
+</span></span><span style="display:flex;"><span>resolvectl statistics
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Vider le cache</span>
+</span></span><span style="display:flex;"><span>resolvectl flush-caches
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># DNS configuré par interface</span>
+</span></span><span style="display:flex;"><span>resolvectl dns eth0
+</span></span></code></pre></div></section><section>
+<h2 id="vérification-de-zone-complète">Vérification de zone complète</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span><span style="color:#75715e"># Vérifier la cohérence d&#39;un fichier de zone (BIND)</span>
+</span></span><span style="display:flex;"><span>named-checkzone example.com /etc/bind/db.example.com
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Vérifier la configuration BIND</span>
+</span></span><span style="display:flex;"><span>named-checkconf
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Transfert de zone complet (si autorisé)</span>
+</span></span><span style="display:flex;"><span>dig @ns1.example.com example.com AXFR
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#75715e"># Validation DNSSEC</span>
+</span></span><span style="display:flex;"><span>delv @8.8.8.8 example.com A +rtrace
+</span></span></code></pre></div></section><section>
+<h2 id="outils-en-ligne-utiles">Outils en ligne utiles</h2>
+<table>
+<thead>
+<tr>
+<th>Outil</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>dnsviz.net</strong></td>
+<td>Visualisation graphique de la chaîne DNSSEC</td>
+</tr>
+<tr>
+<td><strong>mxtoolbox.com</strong></td>
+<td>Diagnostic MX, SPF, DKIM, blacklists</td>
+</tr>
+<tr>
+<td><strong>intodns.com</strong></td>
+<td>Audit complet d&rsquo;une zone DNS</td>
+</tr>
+<tr>
+<td><strong>dnschecker.org</strong></td>
+<td>Vérification de propagation mondiale</td>
+</tr>
+<tr>
+<td><strong>whatsmydns.net</strong></td>
+<td>Suivi de propagation par pays</td>
+</tr>
+<tr>
+<td><strong>dig.pm</strong></td>
+<td>Interface web pour dig</td>
+</tr>
+</tbody>
+</table>
+
+</section>
+</section><section>
+<h1 id="-merci">🙏 Merci</h1>
+<p><strong>Questions ?</strong></p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="nohighlight" data-noescape><span style="display:flex;"><span>dig +short any questions.dns
+</span></span></code></pre></div><p><em>Présentation générée avec Hugo + reveal-hugo</em></p>
+</section>
+
+  
+
+
+</div>
+      
+
+    </div>
+<script type="text/javascript" src=/reveal-hugo/object-assign.js></script>
+
+
+<script src="/reveal-js/dist/reveal.js"></script>
+
+
+  <script type="text/javascript" src="/reveal-js/plugin/markdown/markdown.js"></script>
+  
+  <script type="text/javascript" src="/reveal-js/plugin/highlight/highlight.js"></script>
+  
+  <script type="text/javascript" src="/reveal-js/plugin/zoom/zoom.js"></script>
+  
+  <script type="text/javascript" src="/reveal-js/plugin/notes/notes.js"></script>
+  
+<script type="text/javascript">
+  
+  
+  function camelize(map) {
+    if (map) {
+      Object.keys(map).forEach(function(k) {
+        newK = k.replace(/(\_\w)/g, function(m) { return m[1].toUpperCase() });
+        if (newK != k) {
+          map[newK] = map[k];
+          delete map[k];
+        }
+      });
+    }
+    return map;
+  }
+
+  var revealHugoDefaults = { center: true, controls: true, history: true, progress: true, transition: "slide" };
+  var revealHugoSiteParams = {};
+  var revealHugoPageParams = {"height":720,"margin":0.04,"max_scale":2,"min_scale":0.2,"progress":true,"slide_number":true,"theme":"night","transition":"slide","width":1280};
+
+  var revealHugoPlugins = {
+    
+    plugins: [RevealMarkdown,RevealHighlight,RevealZoom,RevealNotes]
+  };
+
+  
+  var options = Object.assign({},
+    camelize(revealHugoDefaults),
+    camelize(revealHugoSiteParams),
+    camelize(revealHugoPageParams),
+    camelize(revealHugoPlugins));
+
+  Reveal.initialize(options);
+</script>
+
+
+
+
+
+  
+  
+
+  
+  
+
+  
+  
+
+
+
+
+
+    
+    
+  </body>
+</html>
